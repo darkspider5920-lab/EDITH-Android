@@ -80,7 +80,7 @@ class EdithOfflineTts(private val context: Context) {
                 ready = true
                 Log.i(TAG, "Bundled Piper female voice initialized.")
                 true
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 ready = false
                 Log.e(TAG, "Offline voice initialization failed; Android TTS will be used.", e)
                 false
