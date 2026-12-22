@@ -12,7 +12,7 @@ class EdithAccessibilityService:AccessibilityService(){
  companion object{
   @Volatile var screenText=""
   @Volatile private var active:EdithAccessibilityService?=null
-  fun swipe(next:Boolean){ val s=active?:return; val d=s.resources.displayMetrics; val x=d.widthPixels*.5f; val y1=if(next)d.heightPixels*.8f else d.heightPixels*.25f; val y2=if(next)d.heightPixels*.25f else d.heightPixels*.8f; val p=Path().apply{moveTo(x,y1);lineTo(x,y2)}; s.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p,0,350)).build(),null,null) }
+  fun swipe(next:Boolean):Boolean { val s=active?:return false; val d=s.resources.displayMetrics; val x=d.widthPixels*.5f; val y1=if(next)d.heightPixels*.8f else d.heightPixels*.25f; val y2=if(next)d.heightPixels*.25f else d.heightPixels*.8f; val p=Path().apply{moveTo(x,y1);lineTo(x,y2)}; return s.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p,0,350)).build(),null,null) }
   fun media(k:Int){ active?.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) /* media transport depends on target app */ }
  }
 }
