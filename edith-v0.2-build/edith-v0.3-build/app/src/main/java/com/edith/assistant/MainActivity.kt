@@ -25,6 +25,7 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
+    private lateinit var offlineTts: EdithOfflineTts
     private lateinit var status: TextView
     private lateinit var conversation: LinearLayout
     private lateinit var chatScroll: ScrollView
@@ -83,6 +84,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         connectGemini()
         buildInterface()
+        offlineTts = EdithOfflineTts(applicationContext)
+        offlineTts.initialize { ready ->
+            runOnUiThread {
+                if (ready && !isFinishing) {
+                    status.text = "●  OFFLINE FEMALE VOICE READY"
+                }
+            }
+        }
         addMessage("E.D.I.T.H.", "Systems online. " + if (gemini == null) "Add your Gemini API key in AI Settings to enable general questions." else "AI connection is configured. Ask me anything.")
         handleIncomingIntent(intent)
     }
@@ -737,22 +746,38 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         )
     }
 
+    private fun speakWithAndroidTts(message: String) {
+        if (!ttsReady) return
+        pauseVoiceForSpeech()
+        val result = tts.speak(
+            message.take(1800),
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "edith"
+        )
+        if (result == TextToSpeech.ERROR) {
+            resumeVoiceAfterSpeech()
+        }
+    }
+
     private fun say(message: String) {
         status.text = "●  SYSTEM ONLINE"
         addMessage("E.D.I.T.H.", message)
 
-        if (ttsReady) {
+        if (::offlineTts.isInitialized && offlineTts.isReady()) {
             pauseVoiceForSpeech()
-            val result = tts.speak(
+            val started = offlineTts.speak(
                 message.take(1800),
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "edith"
+                onComplete = { runOnUiThread { resumeVoiceAfterSpeech() } },
+                onError = {
+                    runOnUiThread {
+                        speakWithAndroidTts(message)
+                    }
+                }
             )
-
-            if (result == TextToSpeech.ERROR) {
-                resumeVoiceAfterSpeech()
-            }
+            if (!started) speakWithAndroidTts(message)
+        } else {
+            speakWithAndroidTts(message)
         }
     }
 
@@ -810,6 +835,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         gemini?.close()
+        if (::offlineTts.isInitialized) offlineTts.close()
 
         if (WakeWordService.isRunning) {
             resumeVoiceAfterSpeech()
