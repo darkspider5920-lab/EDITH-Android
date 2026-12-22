@@ -51,91 +51,198 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(22), dp(20), dp(10))
-            setBackgroundColor(0xFF070B13.toInt())
+            setPadding(dp(22), dp(18), dp(22), dp(10))
+            setBackgroundColor(0xFF050A12.toInt())
             isFocusableInTouchMode = true
         }
-        root.addView(TextView(this).apply {
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(TextView(this).apply {
             text = "E.D.I.T.H."
-            textSize = 29f
-            letterSpacing = .12f
+            textSize = 25f
+            letterSpacing = .18f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(0xFF83DEFF.toInt())
+            setTextColor(0xFFB8F5FF.toInt())
         })
-        root.addView(TextView(this).apply {
-            text = "PERSONAL AI  /  VERSION 1.0"
-            textSize = 10f
+        brand.addView(TextView(this).apply {
+            text = "PERSONAL INTELLIGENCE SYSTEM"
+            textSize = 9f
             letterSpacing = .16f
-            setTextColor(0xFF64869A.toInt())
-            setPadding(0, 2, 0, 8)
+            setTextColor(0xFF63899C.toInt())
         })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "V 1.0"
+            textSize = 10f
+            letterSpacing = .12f
+            setTextColor(0xFF6DE6E2.toInt())
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = glowPanel(0xFF10232D.toInt(), 0xFF245766.toInt())
+        })
+        root.addView(header)
+
         status = TextView(this).apply {
-            text = "●  SYSTEM ONLINE"
-            textSize = 11f
-            letterSpacing = .06f
-            setTextColor(0xFF65DDBB.toInt())
-            setPadding(0, 4, 0, 12)
+            text = "●  SYSTEM ONLINE  ·  READY"
+            textSize = 10f
+            letterSpacing = .12f
+            setTextColor(0xFF66E5C4.toInt())
+            setPadding(0, dp(13), 0, dp(2))
         }
         root.addView(status)
 
-        chatScroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; setPadding(0, 4, 0, 8) }
-        conversation = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, 10) }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        hero.addView(EdithCoreView(this), LinearLayout.LayoutParams(-1, dp(190)))
+        hero.addView(TextView(this).apply {
+            text = "GOOD TO SEE YOU"
+            textSize = 10f
+            letterSpacing = .24f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFF7AB8C8.toInt())
+        })
+        hero.addView(TextView(this).apply {
+            text = "I'm ready when you are."
+            textSize = 17f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFE6F8FC.toInt())
+            setPadding(0, dp(5), 0, dp(7))
+        })
+        root.addView(hero)
+
+        val voiceButton = TextView(this).apply {
+            text = "◉     TAP TO SPEAK"
+            textSize = 12f
+            letterSpacing = .16f
+            gravity = android.view.Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(0xFF07131C.toInt())
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            background = glowPanel(0xFF78E9F0.toInt(), 0xFF78E9F0.toInt())
+            setOnClickListener { requestVoiceAndStart() }
+        }
+        root.addView(voiceButton, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(2); bottomMargin = dp(10)
+        })
+
+        chatScroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        conversation = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(4))
+        }
         chatScroll.addView(conversation)
-        root.addView(chatScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        actionPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(5))
+        }
+        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        shortcuts.addView(shortcutCard("CALLS", "Open dialler") {
+            startActivity(Intent(Intent.ACTION_DIAL))
+        }, LinearLayout.LayoutParams(0, dp(62), 1f).apply { rightMargin = dp(6) })
+        shortcuts.addView(shortcutCard("MESSAGES", "Compose SMS") {
+            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")))
+        }, LinearLayout.LayoutParams(0, dp(62), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        shortcuts.addView(shortcutCard("PDF LAB", "Read documents") {
+            startActivity(Intent(this@MainActivity, PdfActivity::class.java))
+        }, LinearLayout.LayoutParams(0, dp(62), 1f).apply { leftMargin = dp(6) })
+        actionPanel.addView(shortcuts)
+
+        val toolsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        toolsRow.addView(smallButton("AI SETTINGS") { showAiSettings() }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolsRow.addView(smallButton("SCREEN ACCESS") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        toolsRow.addView(smallButton("STOP VOICE") {
+            stopService(Intent(this@MainActivity, WakeWordService::class.java))
+            status.text = "●  VOICE SERVICE STOPPED"
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actionPanel.addView(toolsRow)
+        root.addView(actionPanel)
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 8, 0, 6)
+            setPadding(0, dp(7), 0, dp(2))
         }
         input = EditText(this).apply {
-            hint = "Message E.D.I.T.H.…"
-            textSize = 15f
-            setTextColor(0xFFF2F7FA.toInt())
-            setHintTextColor(0xFF8293A1.toInt())
+            hint = "Ask E.D.I.T.H. anything..."
+            textSize = 14f
+            setTextColor(0xFFEAF7FA.toInt())
+            setHintTextColor(0xFF6F8795.toInt())
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEND
-            setPadding(dp(16), dp(12), dp(12), dp(12))
+            setPadding(dp(15), dp(11), dp(12), dp(11))
             minHeight = dp(48)
-            setBackgroundColor(0xFF172434.toInt())
+            background = glowPanel(0xFF101D2A.toInt(), 0xFF244352.toInt())
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_SEND) { submitText(); true } else false
             }
         }
-        composer.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        composer.addView(Button(this).apply { text = "SEND"; textSize = 11f; setOnClickListener { submitText() } })
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        val send = TextView(this).apply {
+            text = "➤"
+            textSize = 20f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFF8CF5F2.toInt())
+            setPadding(dp(15), dp(8), dp(8), dp(8))
+            setOnClickListener { submitText() }
+        }
+        composer.addView(send)
         root.addView(composer)
-
-        actionPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 2, 0, 0) }
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(smallButton("VOICE") { requestVoiceAndStart() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(smallButton("AI SETTINGS") { showAiSettings() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(smallButton("PDF") { startActivity(Intent(this@MainActivity, PdfActivity::class.java)) }, LinearLayout.LayoutParams(0, -2, 1f))
-        actionPanel.addView(row)
-        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row2.addView(smallButton("SCREEN ACCESS") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(smallButton("STOP VOICE") {
-            stopService(Intent(this@MainActivity, WakeWordService::class.java))
-            status.text = "●  VOICE SERVICE STOPPED"
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        actionPanel.addView(row2)
-        root.addView(actionPanel)
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(
-                dp(20),
-                maxOf(dp(22), bars.top),
-                dp(20),
-                maxOf(bars.bottom, ime.bottom) + dp(10)
-            )
+            view.setPadding(dp(22), maxOf(dp(12), bars.top), dp(22),
+                maxOf(bars.bottom, ime.bottom) + dp(8))
             actionPanel.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
     }
+
+    private fun glowPanel(fill: Int, stroke: Int): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(16).toFloat()
+            setColor(fill)
+            setStroke(dp(1), stroke)
+        }
+
+    private fun shortcutCard(title: String, subtitle: String, action: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(6), dp(7))
+            background = glowPanel(0xFF0B1723.toInt(), 0xFF1B3D4C.toInt())
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+            addView(TextView(this@MainActivity).apply {
+                text = title; textSize = 10f; letterSpacing = .08f
+                typeface = Typeface.DEFAULT_BOLD; setTextColor(0xFF8DEBF0.toInt())
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = subtitle; textSize = 9f; setTextColor(0xFF7894A3.toInt())
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -320,5 +427,61 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         gemini?.close()
         if (::tts.isInitialized) tts.shutdown()
         super.onDestroy()
+    }
+}
+
+
+private class EdithCoreView(context: android.content.Context) : View(context) {
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val cyan = android.graphics.Color.rgb(91, 231, 244)
+    private val pale = android.graphics.Color.rgb(190, 250, 255)
+    private var phase = 0f
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height / 2f
+        val pulse = 1f + 0.035f * kotlin.math.sin(phase.toDouble()).toFloat()
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.shader = android.graphics.RadialGradient(cx, cy, dp(82).toFloat(),
+            intArrayOf(0x5535D9F2, 0x2220A9D2, 0x00000000), null,
+            android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, dp(82).toFloat(), paint)
+        paint.shader = null
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = dp(1.2f)
+        paint.color = 0x8854DFF0.toInt()
+        canvas.drawCircle(cx, cy, dp(67) * pulse, paint)
+        paint.strokeWidth = dp(1f)
+        paint.color = 0x5568CDE0
+        canvas.drawCircle(cx, cy, dp(55), paint)
+        val rect = android.graphics.RectF(cx - dp(46), cy - dp(46), cx + dp(46), cy + dp(46))
+        paint.color = cyan
+        paint.strokeWidth = dp(2f)
+        canvas.drawArc(rect, phase * 35f, 235f, false, paint)
+        paint.color = 0x9978EAF4.toInt()
+        canvas.drawArc(rect, 210f - phase * 22f, 85f, false, paint)
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.color = pale
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+        paint.textSize = dp(39f)
+        canvas.drawText("E", cx, cy + dp(13), paint)
+        paint.textSize = dp(8f)
+        paint.letterSpacingCompat(canvas, cx, cy + dp(29), "NEURAL CORE")
+        phase += 0.035f
+        postInvalidateDelayed(45)
+    }
+
+    private fun dp(value: Float): Float = value * resources.displayMetrics.density
+    private fun dp(value: Int): Float = value * resources.displayMetrics.density
+    private fun android.graphics.Paint.letterSpacingCompat(canvas: android.graphics.Canvas, x: Float, y: Float, text: String) {
+        val spacing = dp(1.8f)
+        var cursor = x - measureText(text) / 2f - spacing * (text.length - 1) / 2f
+        for (ch in text) {
+            val part = ch.toString()
+            canvas.drawText(part, cursor, y, this)
+            cursor += measureText(part) + spacing
+        }
     }
 }
