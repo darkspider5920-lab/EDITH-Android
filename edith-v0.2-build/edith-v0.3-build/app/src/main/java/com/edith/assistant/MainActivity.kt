@@ -837,10 +837,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         gemini?.close()
         if (::offlineTts.isInitialized) offlineTts.close()
 
-        if (WakeWordService.isRunning) {
-            resumeVoiceAfterSpeech()
-        }
-
         if (::tts.isInitialized) {
             tts.stop()
             tts.shutdown()
