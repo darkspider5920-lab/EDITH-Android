@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.provider.ContactsContract
 import android.speech.tts.TextToSpeech
 import android.view.View
 import android.view.ViewGroup
@@ -14,6 +15,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -29,13 +31,55 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var input: EditText
     private lateinit var actionPanel: LinearLayout
     private var ttsReady = false
+    private var voiceActive = false
     private var gemini: GeminiClient? = null
     private var busy = false
+
+    private var pendingContactAction: String? = null
+    private var pendingContactMessage: String = ""
+
+    private val contactPicker = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (result.resultCode != RESULT_OK || uri == null) {
+            pendingContactAction = null
+            say("Contact selection cancelled.")
+        } else {
+            try {
+                var number = ""
+                contentResolver.query(
+                    uri,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        number = cursor.getString(0).orEmpty()
+                    }
+                }
+
+                val action = pendingContactAction
+                pendingContactAction = null
+                val message = pendingContactMessage
+                pendingContactMessage = ""
+
+                if (number.isBlank() || action == null) {
+                    say("I couldn't retrieve that contact's phone number.")
+                } else {
+                    performPhoneAction(action, number, message)
+                }
+            } catch (e: Exception) {
+                pendingContactAction = null
+                say("Couldn't access the selected contact: " + e.message)
+            }
+        }
+    }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         tts = TextToSpeech(this, this)
         connectGemini()
         buildInterface()
@@ -168,6 +212,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         toolsRow.addView(smallButton("STOP VOICE") {
+            voiceActive = false
             stopService(Intent(this@MainActivity, WakeWordService::class.java))
             status.text = "●  VOICE SERVICE STOPPED"
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -208,9 +253,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(dp(22), maxOf(dp(12), bars.top), dp(22),
-                maxOf(bars.bottom, ime.bottom) + dp(8))
-            actionPanel.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
+            val keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+
+            view.setPadding(
+                dp(22),
+                maxOf(dp(12), bars.top),
+                dp(22),
+                if (keyboardVisible) ime.bottom + dp(8)
+                else bars.bottom + dp(8)
+            )
+
+            actionPanel.visibility = if (keyboardVisible) View.GONE else View.VISIBLE
+            hero.visibility = if (keyboardVisible) View.GONE else View.VISIBLE
+            voiceButton.visibility = if (keyboardVisible) View.GONE else View.VISIBLE
+
+            if (keyboardVisible) {
+                chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+            }
+
             insets
         }
         setContentView(root)
@@ -303,7 +363,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 return
             }
             lower.contains("read screen") || lower.contains("read captions") -> {
-                say(EdithAccessibilityService.screenText.ifBlank { "No accessible text found. Enable E.D.I.T.H. screen access first." }); return
+                if (!EdithAccessibilityService.isConnected()) {
+                    say("Screen access is not enabled. Please enable E.D.I.T.H. in Android Accessibility settings.")
+                    return
+                }
+
+                val content = EdithAccessibilityService.screenText
+                val age = System.currentTimeMillis() - EdithAccessibilityService.lastUpdated
+
+                if (content.isBlank() || age > 15000) {
+                    say("I can't find fresh readable text on the current screen. Try again after the page loads.")
+                } else {
+                    say(content)
+                }
+                return
             }
             lower.startsWith("search ") -> {
                 val query = text.substringAfter("search ").trim()
@@ -311,29 +384,208 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 say("Searching the web for " + query + "."); return
             }
             lower.startsWith("call ") -> {
-                val number = text.substringAfter("call ").trim()
-                if (number.matches(Regex("[+0-9 ()-]{5,}"))) {
-                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))))
-                    say("Dialler opened. Confirm the number before placing the call."); return
+                val target = text.substringAfter("call ").trim()
+                if (target.isNotBlank()) {
+                    beginPhoneAction("call", target, "")
+                    return
                 }
             }
             lower.contains("pdf") -> {
                 startActivity(Intent(this, PdfActivity::class.java)); say("Opening the PDF workspace."); return
             }
+            else -> {
+                val messagePattern = Regex(
+                    "^(?:send\\s+)?(whatsapp|sms|text|message)(?:\\s+message)?(?:\\s+to)?\\s+(.+?)\\s+(?:saying|that says|:)\\s+(.+)$",
+                    RegexOption.IGNORE_CASE
+                )
+                val match = messagePattern.matchEntire(text)
+                if (match != null) {
+                    val kind = match.groupValues[1].lowercase(Locale.ROOT)
+                    val target = match.groupValues[2].trim()
+                    val message = match.groupValues[3].trim()
+                    val action = if (kind == "whatsapp") "whatsapp" else "sms"
+                    beginPhoneAction(action, target, message)
+                    return
+                }
+            }
         }
         askGemini(text)
     }
 
+
+    private fun beginPhoneAction(action: String, target: String, message: String) {
+        if (target.matches(Regex("[+0-9 ()-]{5,}"))) {
+            performPhoneAction(action, target, message)
+            return
+        }
+
+        pendingContactAction = action
+        pendingContactMessage = message
+
+        try {
+            contactPicker.launch(
+                Intent(
+                    Intent.ACTION_PICK,
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                )
+            )
+            say("Please select the contact you mean.")
+        } catch (e: Exception) {
+            pendingContactAction = null
+            say("Couldn't open the contact picker: " + e.message)
+        }
+    }
+
+    private fun performPhoneAction(action: String, number: String, message: String) {
+        try {
+            when (action) {
+                "call" -> {
+                    startActivity(
+                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))
+                    )
+                    say("Dialler opened. Check the number before placing the call.")
+                }
+                "sms" -> {
+                    val intent = Intent(
+                        Intent.ACTION_SENDTO,
+                        Uri.parse("smsto:" + Uri.encode(number))
+                    ).apply {
+                        putExtra("sms_body", message)
+                    }
+                    startActivity(intent)
+                    say("Your message is ready. Review it before sending.")
+                }
+                "whatsapp" -> {
+                    var digits = number.filter { it.isDigit() }
+
+                    // Normalize Indian mobile numbers for WhatsApp.
+                    if (digits.length == 10) digits = "91$digits"
+                    if (digits.length == 12 && digits.startsWith("91")) {
+                        // Already in international format.
+                    } else if (digits.length < 8) {
+                        say("That number doesn't look valid for WhatsApp.")
+                        return
+                    }
+
+                    val url = "https://wa.me/$digits?text=" + Uri.encode(message)
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    say("Opening WhatsApp with your message ready. Review it before sending.")
+                }
+            }
+        } catch (e: Exception) {
+            say("Couldn't complete that phone action: " + e.message)
+        }
+    }
+
+    private fun normalizeAppName(value: String): String {
+        return value.lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9]"), "")
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+
+        var previous = IntArray(b.length + 1) { it }
+
+        for (i in a.indices) {
+            val current = IntArray(b.length + 1)
+            current[0] = i + 1
+
+            for (j in b.indices) {
+                val cost = if (a[i] == b[j]) 0 else 1
+                current[j + 1] = minOf(
+                    current[j] + 1,
+                    previous[j + 1] + 1,
+                    previous[j] + cost
+                )
+            }
+            previous = current
+        }
+        return previous[b.length]
+    }
+
     private fun openInstalledApp(requested: String): Boolean {
-        if (requested.isBlank()) return false
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val match = packageManager.queryIntentActivities(launcher, 0).firstOrNull {
-            val label = it.loadLabel(packageManager).toString().lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-            val target = requested.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-            label == target || label.contains(target) || target.contains(label)
-        } ?: return false
-        val launch = packageManager.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false
-        return try { startActivity(launch); say("Opening " + match.loadLabel(packageManager) + "."); true } catch (_: Exception) { false }
+        val target = normalizeAppName(requested)
+        if (target.isBlank()) return false
+
+        val aliases = mapOf(
+            "yt" to "youtube",
+            "yout" to "youtube",
+            "wa" to "whatsapp",
+            "watsapp" to "whatsapp",
+            "whatapp" to "whatsapp",
+            "insta" to "instagram",
+            "instagram" to "instagram",
+            "ig" to "instagram",
+            "fb" to "facebook",
+            "gpay" to "googlepay",
+            "googlepay" to "googlepay",
+            "paytm" to "paytm",
+            "chrome" to "chrome",
+            "telegram" to "telegram",
+            "snap" to "snapchat"
+        )
+
+        val wanted = aliases[target] ?: target
+
+        val launcher = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+
+        val installedApps = packageManager
+            .queryIntentActivities(launcher, 0)
+            .distinctBy { it.activityInfo.packageName }
+
+        data class Match(
+            val score: Int,
+            val label: String,
+            val packageName: String
+        )
+
+        val candidates = installedApps.mapNotNull { info ->
+            val label = info.loadLabel(packageManager).toString()
+            val normalized = normalizeAppName(label)
+
+            if (normalized.isBlank()) return@mapNotNull null
+
+            val distance = editDistance(wanted, normalized)
+
+            val score = when {
+                normalized == wanted -> 100
+                normalized.startsWith(wanted) && wanted.length >= 3 -> 90
+                wanted.startsWith(normalized) && normalized.length >= 4 -> 85
+                normalized.contains(wanted) && wanted.length >= 4 -> 80
+                distance == 1 && wanted.length >= 5 -> 75
+                distance == 2 && wanted.length >= 7 -> 65
+                else -> 0
+            }
+
+            if (score == 0) null
+            else Match(score, label, info.activityInfo.packageName)
+        }.sortedByDescending { it.score }
+
+        val best = candidates.firstOrNull() ?: return false
+
+        if (candidates.size > 1 &&
+            candidates[1].score == best.score &&
+            candidates[1].packageName != best.packageName
+        ) {
+            say("I found multiple apps with similar names. Please say the full app name.")
+            return true
+        }
+
+        val launchIntent = packageManager
+            .getLaunchIntentForPackage(best.packageName)
+            ?: return false
+
+        return try {
+            startActivity(launchIntent)
+            say("Opening ${best.label}.")
+            true
+        } catch (_: Exception) {
+            say("I found ${best.label}, but Android couldn't open it.")
+            true
+        }
     }
 
     private fun askGemini(text: String) {
@@ -355,27 +607,99 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun showAiSettings() {
         val field = EditText(this).apply {
             hint = "Enter a new Gemini API key"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
+
         val note = TextView(this).apply {
             text = if (SecureKeyStore.read(this@MainActivity).isNullOrBlank())
                 "No key saved. Your key is encrypted on this phone."
             else "A key is already saved. Enter a new one only to replace it. The saved key is never displayed."
             textSize = 12f
         }
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(26, 8, 26, 0); addView(field); addView(note) }
-        android.app.AlertDialog.Builder(this).setTitle("Gemini API settings").setView(panel)
-            .setPositiveButton("SAVE") { _, _ ->
-                val key = field.text.toString().trim()
-                if (key.isNotEmpty()) {
-                    SecureKeyStore.save(this, key); connectGemini()
-                    say("Gemini key saved on this device. Try asking me a general question.")
-                } else say("No new key entered; existing settings were left unchanged.")
+
+        val testStatus = TextView(this).apply {
+            text = "Connection has not been tested."
+            textSize = 12f
+            setPadding(0, 12, 0, 4)
+        }
+
+        val testButton = android.widget.Button(this).apply {
+            text = "TEST CONNECTION"
+        }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(26, 8, 26, 0)
+            addView(field)
+            addView(note)
+            addView(testButton)
+            addView(testStatus)
+        }
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Gemini API settings")
+            .setView(panel)
+            .setPositiveButton("SAVE", null)
+            .setNeutralButton("REMOVE KEY", null)
+            .setNegativeButton("CANCEL", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener {
+                    val key = field.text.toString().trim()
+                    if (key.isNotEmpty()) {
+                        SecureKeyStore.save(this, key)
+                        connectGemini()
+                        say("Gemini key saved on this device. Try asking me a general question.")
+                        dialog.dismiss()
+                    } else {
+                        say("No new key entered; existing settings were left unchanged.")
+                        dialog.dismiss()
+                    }
+                }
+
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+                .setOnClickListener {
+                    SecureKeyStore.clear(this)
+                    connectGemini()
+                    say("Gemini key removed. Offline commands remain available.")
+                    dialog.dismiss()
+                }
+
+            testButton.setOnClickListener {
+                val enteredKey = field.text.toString().trim()
+                val client = if (enteredKey.isNotEmpty()) {
+                    GeminiClient(enteredKey)
+                } else {
+                    gemini
+                }
+
+                if (client == null) {
+                    testStatus.text = "No API key available. Enter a key first."
+                    return@setOnClickListener
+                }
+
+                testButton.isEnabled = false
+                testStatus.text = "Connecting to Gemini..."
+
+                client.testConnection { result ->
+                    runOnUiThread {
+                        testButton.isEnabled = true
+                        result.onSuccess {
+                            testStatus.text = "CONNECTED: Gemini responded successfully."
+                        }.onFailure {
+                            testStatus.text = "FAILED: ${it.message ?: "Unknown connection error"}"
+                        }
+                    }
+
+                    if (enteredKey.isNotEmpty()) client.close()
+                }
             }
-            .setNeutralButton("REMOVE KEY") { _, _ ->
-                SecureKeyStore.clear(this); connectGemini(); say("Gemini key removed. Offline commands remain available.")
-            }
-            .setNegativeButton("CANCEL", null).show()
+        }
+
+        dialog.show()
     }
 
     private fun requestVoiceAndStart() {
@@ -387,22 +711,79 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun startServiceNow() {
         try {
             ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
+            voiceActive = true
             status.text = "●  VOICE LISTENING ACTIVE"
             addMessage("E.D.I.T.H.", "Voice listening is active. Say E.D.I.T.H., wait for the listening prompt, then speak your command.")
         } catch (e: Exception) { say("Couldn't start voice service: " + e.message) }
     }
 
+    private fun pauseVoiceForSpeech() {
+        if (!WakeWordService.isRunning) return
+
+        startService(
+            Intent(this, WakeWordService::class.java).apply {
+                action = WakeWordService.ACTION_PAUSE
+            }
+        )
+    }
+
+    private fun resumeVoiceAfterSpeech() {
+        if (!WakeWordService.isRunning) return
+
+        startService(
+            Intent(this, WakeWordService::class.java).apply {
+                action = WakeWordService.ACTION_RESUME
+            }
+        )
+    }
+
     private fun say(message: String) {
         status.text = "●  SYSTEM ONLINE"
         addMessage("E.D.I.T.H.", message)
-        if (ttsReady) tts.speak(message.take(1800), TextToSpeech.QUEUE_FLUSH, null, "edith")
+
+        if (ttsReady) {
+            pauseVoiceForSpeech()
+            val result = tts.speak(
+                message.take(1800),
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "edith"
+            )
+
+            if (result == TextToSpeech.ERROR) {
+                resumeVoiceAfterSpeech()
+            }
+        }
     }
 
     override fun onInit(code: Int) {
         if (code == TextToSpeech.SUCCESS) {
             val result = tts.setLanguage(Locale("en", "IN"))
-            ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-            if (ttsReady) tts.setSpeechRate(1.0f)
+            ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
+                result != TextToSpeech.LANG_NOT_SUPPORTED
+
+            if (ttsReady) {
+                tts.setSpeechRate(1.0f)
+
+                tts.setOnUtteranceProgressListener(
+                    object : android.speech.tts.UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+
+                        override fun onDone(utteranceId: String?) {
+                            runOnUiThread { resumeVoiceAfterSpeech() }
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            runOnUiThread { resumeVoiceAfterSpeech() }
+                        }
+
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            runOnUiThread { resumeVoiceAfterSpeech() }
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -429,7 +810,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         gemini?.close()
-        if (::tts.isInitialized) tts.shutdown()
+
+        if (WakeWordService.isRunning) {
+            resumeVoiceAfterSpeech()
+        }
+
+        if (::tts.isInitialized) {
+            tts.stop()
+            tts.shutdown()
+        }
+
         super.onDestroy()
     }
 }

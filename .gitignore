@@ -1,0 +1,7 @@
+.gradle/
+**/.gradle/
+**/build/
+*.apk
+*.zip
+original-v0.2/
+**/original-v0.2/
