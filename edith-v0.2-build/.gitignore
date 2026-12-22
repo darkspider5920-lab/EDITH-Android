@@ -1,0 +1,13 @@
+.gradle/
+**/.gradle/
+**/build/
+.kotlin/
+**/.kotlin/
+local.properties
+*.jks
+*.keystore
+secrets.properties
+.env
+EDITH_v0.2_Android_Starter.zip
+original-v0.2/
+edith-v0.2-build/original-v0.2/

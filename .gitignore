@@ -11,3 +11,6 @@ secrets.properties
 EDITH_v0.2_Android_Starter.zip
 original-v0.2/
 edith-v0.2-build/original-v0.2/
+*.apk
+*.aab
+**/outputs/
