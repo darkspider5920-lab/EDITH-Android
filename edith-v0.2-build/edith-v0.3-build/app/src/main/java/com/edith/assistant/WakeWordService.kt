@@ -50,6 +50,9 @@ class WakeWordService : Service() {
             )
         }
 
+    }
+
+    private fun promoteToForeground(): Boolean {
         val notification: Notification =
             NotificationCompat.Builder(this, "edith_mic")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -58,18 +61,34 @@ class WakeWordService : Service() {
                 .setOngoing(true)
                 .build()
 
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                4,
-                notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    4,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(4, notification)
+            }
+            true
+        } catch (e: SecurityException) {
+            android.util.Log.e(
+                "EDITH_VOICE",
+                "Android rejected microphone foreground-service startup. Open E.D.I.T.H. and start voice while the app is visible and microphone permission is granted.",
+                e
             )
-        } else {
-            startForeground(4, notification)
+            false
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!promoteToForeground()) {
+            listening = false
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
             ACTION_PAUSE -> pauseRecognition()
             ACTION_RESUME -> resumeRecognition()
