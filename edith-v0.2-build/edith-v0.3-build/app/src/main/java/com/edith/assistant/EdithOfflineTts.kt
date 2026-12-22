@@ -3,6 +3,7 @@ package com.edith.assistant
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
 import com.github.csukuangfj.piper.phonemize.piperPhonemizeInitialize
@@ -169,7 +170,7 @@ class EdithOfflineTts(private val context: Context) {
                     format,
                     maxOf(minBuffer, audio.samples.size * 4),
                     AudioTrack.MODE_STREAM,
-                    AudioTrack.AUDIO_SESSION_ID_GENERATE
+                    AudioManager.AUDIO_SESSION_ID_GENERATE
                 )
                 activeTrack = track
                 track.play()
@@ -183,7 +184,7 @@ class EdithOfflineTts(private val context: Context) {
                         count,
                         AudioTrack.WRITE_BLOCKING
                     )
-                    if (written < 0) throw IllegalStateException("Audio playback failed: $written")
+                    if (written <= 0) throw IllegalStateException("Audio playback failed: $written")
                     offset += written
                 }
                 track.stop()
