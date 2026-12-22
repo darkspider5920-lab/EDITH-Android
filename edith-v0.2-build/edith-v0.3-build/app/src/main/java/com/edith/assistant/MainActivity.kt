@@ -246,9 +246,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun smallButton(label: String, action: () -> Unit) = Button(this).apply {
+    private fun smallButton(label: String, action: () -> Unit) = TextView(this).apply {
         text = label
         textSize = 9f
+        letterSpacing = .04f
+        gravity = android.view.Gravity.CENTER
+        setTextColor(0xFF8DAFBC.toInt())
+        setPadding(dp(4), dp(10), dp(4), dp(10))
         setOnClickListener { action() }
     }
 
