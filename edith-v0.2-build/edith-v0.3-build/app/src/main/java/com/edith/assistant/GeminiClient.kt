@@ -28,7 +28,7 @@ class GeminiClient(private val apiKey: String) {
                     )))
                     .put("contents", contents)
                     .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 700))
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent")
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
                 val connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 20000
