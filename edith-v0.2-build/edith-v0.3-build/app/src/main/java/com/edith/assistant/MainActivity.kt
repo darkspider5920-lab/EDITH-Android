@@ -263,7 +263,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun startServiceNow() {
         try {
             ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
-            say("Voice listening started. Say E.D.I.T.H. and then your request.")
+            status.text = "●  VOICE LISTENING ACTIVE"
+            addMessage("E.D.I.T.H.", "Voice listening is active. Say E.D.I.T.H., wait for the listening prompt, then speak your command.")
         } catch (e: Exception) { say("Couldn't start voice service: " + e.message) }
     }
 
