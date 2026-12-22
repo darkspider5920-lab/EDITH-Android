@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 
 class GeminiClient(private val apiKey: String) {
@@ -27,13 +28,14 @@ class GeminiClient(private val apiKey: String) {
                         JSONObject().put("text", "You are E.D.I.T.H., a helpful, warm, witty personal Android assistant. Answer general questions clearly and naturally. Keep casual conversation friendly. Never claim to have performed phone actions unless the app confirms them.")
                     )))
                     .put("contents", contents)
-                    .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 800))
+                    .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 500)
+                        .put("thinkingConfig", JSONObject().put("thinkingLevel", "LOW")))
 
                 val url = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
                 val connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 20000
-                    readTimeout = 45000
+                    readTimeout = 60000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("x-goog-api-key", apiKey)
@@ -72,7 +74,10 @@ class GeminiClient(private val apiKey: String) {
                     if (history.length() > 0 && history.optJSONObject(history.length() - 1)?.optString("role") == "user")
                         history.remove(history.length() - 1)
                 }
-                callback(Result.failure(e))
+                val failure = if (e is SocketTimeoutException)
+                    IllegalStateException("Gemini took too long to respond. Check your connection and try once more.", e)
+                else e
+                callback(Result.failure(failure))
             }
         }
     }

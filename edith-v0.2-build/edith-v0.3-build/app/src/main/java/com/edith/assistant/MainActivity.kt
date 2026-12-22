@@ -17,6 +17,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.util.Locale
 
@@ -33,6 +34,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         tts = TextToSpeech(this, this)
         connectGemini()
@@ -49,7 +51,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20, 22, 20, 10)
+            setPadding(dp(20), dp(22), dp(20), dp(10))
             setBackgroundColor(0xFF070B13.toInt())
             isFocusableInTouchMode = true
         }
@@ -93,7 +95,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setHintTextColor(0xFF8293A1.toInt())
             setSingleLine(true)
             imeOptions = EditorInfo.IME_ACTION_SEND
-            setPadding(16, 12, 12, 12)
+            setPadding(dp(16), dp(12), dp(12), dp(12))
+            minHeight = dp(48)
             setBackgroundColor(0xFF172434.toInt())
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_SEND) { submitText(); true } else false
@@ -118,13 +121,23 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         actionPanel.addView(row2)
         root.addView(actionPanel)
 
-        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(
+                dp(20),
+                maxOf(dp(22), bars.top),
+                dp(20),
+                maxOf(bars.bottom, ime.bottom) + dp(10)
+            )
             actionPanel.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun smallButton(label: String, action: () -> Unit) = Button(this).apply {
         text = label
