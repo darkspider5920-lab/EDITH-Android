@@ -30,6 +30,7 @@ class WakeWordService : Service() {
     private var listening = false
     private var paused = false
     private var awaitingCommand = false
+    private var recognitionSession = 0
 
     private val restart = Runnable { startRecognition() }
     private val clearAwaiting = Runnable { awaitingCommand = false }
@@ -56,7 +57,7 @@ class WakeWordService : Service() {
         val notification: Notification =
             NotificationCompat.Builder(this, "edith_mic")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("E.D.I.T.H. voice assistant")
+                .setContentTitle("EDITH voice assistant")
                 .setContentText("Voice listening is active. Use Stop Voice to stop.")
                 .setOngoing(true)
                 .build()
@@ -105,6 +106,7 @@ class WakeWordService : Service() {
 
     private fun pauseRecognition() {
         paused = true
+        recognitionSession++
         handler.removeCallbacks(restart)
         recognizer?.cancel()
         recognizer?.destroy()
@@ -125,6 +127,11 @@ class WakeWordService : Service() {
 
     private fun startRecognition() {
         if (!listening || paused) return
+
+        recognizer?.cancel()
+        recognizer?.destroy()
+        recognizer = null
+        val session = ++recognitionSession
 
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             openAssistant("", false, "Speech recognition is unavailable on this device.")
@@ -151,20 +158,21 @@ class WakeWordService : Service() {
         current.setRecognitionListener(object : RecognitionListener {
 
             override fun onResults(results: android.os.Bundle?) {
-                if (paused || !listening) return
+                if (!isActiveSession(session)) return
 
-                val transcript = results
+                val candidates = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
                     .orEmpty()
 
-                if (transcript.isNotBlank()) process(transcript)
+                for (transcript in candidates) {
+                    if (transcript.isNotBlank() && process(transcript)) break
+                }
                 schedule(700)
             }
 
             override fun onError(error: Int) {
                 android.util.Log.w("EDITH_VOICE", "Speech recognition error: $error")
-                if (paused || !listening) return
+                if (!isActiveSession(session)) return
 
                 schedule(
                     if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500
@@ -194,27 +202,33 @@ class WakeWordService : Service() {
 
         try {
             current.startListening(request)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("EDITH_VOICE", "Could not start speech recognition.", e)
             schedule(1500)
         }
     }
 
-    private fun process(transcript: String) {
+    private fun isActiveSession(session: Int): Boolean {
+        return session == recognitionSession && listening && !paused
+    }
+
+    private fun process(transcript: String): Boolean {
         android.util.Log.d("EDITH_VOICE", "Recognized speech: $transcript")
 
         if (awaitingCommand) {
             awaitingCommand = false
             handler.removeCallbacks(clearAwaiting)
             openAssistant(transcript, false)
-            return
+            return true
         }
 
-        // Accept normal pronunciation and common speech-recognition variations.
+        // Accept spoken EDITH, spelled-out E D I T H, dotted E.D.I.T.H.,
+        // and common recognizer variants such as "Eddie" or "Hey edit".
         val pattern = Regex(
-            """(?i)(?:\bhey\s+)?\b(?:edith|eddie)\b|(?:\bhey\s+)?\be[\s._-]*d[\s._-]*i[\s._-]*t[\s._-]*h\b|(?i)\bhey\s+edit\b"""
+            """(?i)(?:\bhey[\s,]+)?(?:\bedith\b|\beddie\b|\be[\s._-]*d[\s._-]*i[\s._-]*t[\s._-]*h\b)|\bhey[\s,]+edit\b"""
         )
 
-        val match = pattern.find(transcript) ?: return
+        val match = pattern.find(transcript) ?: return false
 
         val command = transcript.substring(match.range.last + 1)
             .trim()
@@ -228,6 +242,7 @@ class WakeWordService : Service() {
             handler.postDelayed(clearAwaiting, 10000)
             openAssistant("", true)
         }
+        return true
     }
 
     private fun openAssistant(
