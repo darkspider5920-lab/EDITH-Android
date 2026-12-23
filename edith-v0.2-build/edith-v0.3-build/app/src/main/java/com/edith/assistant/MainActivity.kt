@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
             }
         }
-        addMessage("E.D.I.T.H.", "Systems online. " + if (gemini == null) "Add your Gemini API key in AI Settings to enable general questions." else "AI connection is configured. Ask me anything.")
+        addMessage("EDITH", "Systems online. " + if (gemini == null) "Add your Gemini API key in AI Settings to enable general questions." else "AI connection is configured. Ask me anything.")
         handleIncomingIntent(intent)
     }
 
@@ -115,7 +115,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(TextView(this).apply {
-            text = "E.D.I.T.H."
+            text = "EDITH"
             textSize = 25f
             letterSpacing = .18f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -234,7 +234,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setPadding(0, dp(7), 0, dp(2))
         }
         input = EditText(this).apply {
-            hint = "Ask E.D.I.T.H. anything..."
+            hint = "Ask EDITH anything..."
             textSize = 14f
             setTextColor(0xFFEAF7FA.toInt())
             setHintTextColor(0xFF6F8795.toInt())
@@ -364,16 +364,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 say("I couldn't find an installed app matching " + name + "."); return
             }
             lower.contains("next reel") || lower.contains("next short") || lower == "scroll" -> {
-                if (EdithAccessibilityService.swipe(true)) say("Next.") else say("Enable E.D.I.T.H. screen access in Android Accessibility settings first.")
+                if (EdithAccessibilityService.swipe(true)) say("Next.") else say("Enable EDITH screen access in Android Accessibility settings first.")
                 return
             }
             lower.contains("previous reel") || lower.contains("previous short") -> {
-                if (EdithAccessibilityService.swipe(false)) say("Going back.") else say("Enable E.D.I.T.H. screen access in Android Accessibility settings first.")
+                if (EdithAccessibilityService.swipe(false)) say("Going back.") else say("Enable EDITH screen access in Android Accessibility settings first.")
                 return
             }
             lower.contains("read screen") || lower.contains("read captions") -> {
                 if (!EdithAccessibilityService.isConnected()) {
-                    say("Screen access is not enabled. Please enable E.D.I.T.H. in Android Accessibility settings.")
+                    say("Screen access is not enabled. Please enable EDITH in Android Accessibility settings.")
                     return
                 }
 
@@ -722,7 +722,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
             voiceActive = true
             status.text = "●  VOICE LISTENING ACTIVE"
-            addMessage("E.D.I.T.H.", "Voice listening is active. Say E.D.I.T.H., wait for the listening prompt, then speak your command.")
+            addMessage("EDITH", "Voice listening is active. Say EDITH, wait for the listening prompt, then speak your command.")
         } catch (e: Exception) { say("Couldn't start voice service: " + e.message) }
     }
 
@@ -746,11 +746,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         )
     }
 
+    private fun prepareForSpeech(message: String): String {
+        return message
+            // Speak the assistant's name as a word, never as five separated letters.
+            .replace(
+                Regex("""(?i)\be[\s._-]*d[\s._-]*i[\s._-]*t[\s._-]*h\b"""),
+                "EDITH"
+            )
+            // Remove decorative and markdown symbols without affecting ordinary words.
+            .replace(Regex("""[*#$]"""), " ")
+            .replace(Regex("""[\x60_~|{}\[\]<>]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
     private fun speakWithAndroidTts(message: String) {
-        if (!ttsReady) return
+        val spokenText = prepareForSpeech(message)
+        if (!ttsReady || spokenText.isBlank()) return
         pauseVoiceForSpeech()
         val result = tts.speak(
-            message.take(1800),
+            spokenText.take(1800),
             TextToSpeech.QUEUE_FLUSH,
             null,
             "edith"
@@ -762,22 +777,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun say(message: String) {
         status.text = "●  SYSTEM ONLINE"
-        addMessage("E.D.I.T.H.", message)
+        addMessage("EDITH", message)
+        val spokenText = prepareForSpeech(message)
+        if (spokenText.isBlank()) return
 
         if (::offlineTts.isInitialized && offlineTts.isReady()) {
             pauseVoiceForSpeech()
             val started = offlineTts.speak(
-                message.take(1800),
+                spokenText.take(1800),
                 onComplete = { runOnUiThread { resumeVoiceAfterSpeech() } },
                 onError = {
                     runOnUiThread {
-                        speakWithAndroidTts(message)
+                        speakWithAndroidTts(spokenText)
                     }
                 }
             )
-            if (!started) speakWithAndroidTts(message)
+            if (!started) speakWithAndroidTts(spokenText)
         } else {
-            speakWithAndroidTts(message)
+            speakWithAndroidTts(spokenText)
         }
     }
 
@@ -816,7 +833,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         source?.getStringExtra("voice_status")?.takeIf { it.isNotBlank() }?.let { say(it) }
         if (source?.getBooleanExtra("wake", false) == true) {
             status.text = "●  LISTENING FOR YOUR COMMAND"
-            addMessage("E.D.I.T.H.", "I'm listening. Tell me what you need.")
+            addMessage("EDITH", "I'm listening. Tell me what you need.")
         }
         source?.getStringExtra("cmd")?.takeIf { it.isNotBlank() }?.let {
             addMessage("YOU (VOICE)", it); handleRequest(it)
