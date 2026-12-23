@@ -76,7 +76,7 @@ class EdithOfflineTts(private val context: Context) {
                     silenceScale = 1.0f
                 }
 
-                engine = OfflineTts(context.assets, config)
+                engine = OfflineTts(null, config)
                 ready = true
                 Log.i(TAG, "Bundled Piper female voice initialized.")
                 true
@@ -187,9 +187,22 @@ class EdithOfflineTts(private val context: Context) {
                     if (written <= 0) throw IllegalStateException("Audio playback failed: $written")
                     offset += written
                 }
+                            // Wait until Android has actually played the generated audio.
+                val playbackDeadline =
+                android.os.SystemClock.elapsedRealtime() +
+                (audio.samples.size * 1000L / sampleRate) + 2000L
+
+                while (
+                track.playbackHeadPosition.toLong() < audio.samples.size.toLong() &&
+                android.os.SystemClock.elapsedRealtime() < playbackDeadline &&
+                !closed.get()
+                ) {
+                Thread.sleep(10)
+                }
+
                 track.stop()
-                onComplete()
-            } catch (e: Exception) {
+                onComplete() 
+             } catch (e: Exception) {
                 Log.e(TAG, "Offline speech playback failed.", e)
                 onError(e)
             } finally {
