@@ -122,20 +122,28 @@ class WakeWordService : Service() {
         if (!offlineReady) {
             if (initializing) return
             initializing = true
-            // Keep setup status silent: speaking it pauses the microphone service,
-            // which can interrupt initialization and cause the download to restart.
-            openAssistant(
-                "",
-                false,
-                silentMessage = "Preparing offline speech recognition. The first setup needs internet to download the English model."
-            )
+            // Show setup messages only during the first successful model setup.
+            // A recreated Android service must rebuild the recognizer, but should not
+            // make every later voice activation look like a fresh download.
+            val setupPrefs = getSharedPreferences("edith_voice", MODE_PRIVATE)
+            val firstSetup = !setupPrefs.getBoolean("offline_asr_setup_complete", false)
+            if (firstSetup) {
+                openAssistant(
+                    "",
+                    false,
+                    silentMessage = "Preparing offline speech recognition. The first setup needs internet to download the English model."
+                )
+            }
             offlineAsr?.initialize { success, detail ->
                 handler.post {
                     initializing = false
                     if (!listening || paused) return@post
                     if (success) {
                         offlineReady = true
-                        openAssistant("", false, "Offline speech recognition is ready.")
+                        if (firstSetup) {
+                            setupPrefs.edit().putBoolean("offline_asr_setup_complete", true).apply()
+                            openAssistant("", false, "Offline speech recognition is ready.")
+                        }
                         startRecognition()
                     } else {
                         openAssistant(
