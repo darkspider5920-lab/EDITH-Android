@@ -9,11 +9,12 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.core.app.NotificationCompat
 
+/**
+ * Runs Sherpa-ONNX English streaming ASR locally.
+ * The first run downloads the model; subsequent recognition is offline.
+ */
 class WakeWordService : Service() {
 
     companion object {
@@ -26,39 +27,38 @@ class WakeWordService : Service() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
+    private var offlineAsr: EdithOfflineAsr? = null
     private var listening = false
     private var paused = false
     private var awaitingCommand = false
-    private var recognitionSession = 0
+    private var initializing = false
+    private var offlineReady = false
 
-    private val restart = Runnable { startRecognition() }
     private val clearAwaiting = Runnable { awaitingCommand = false }
 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        offlineAsr = EdithOfflineAsr(applicationContext)
 
         val manager = getSystemService(NotificationManager::class.java)
-
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(
                     "edith_mic",
-                    "E.D.I.T.H. microphone",
+                    "EDITH microphone",
                     NotificationManager.IMPORTANCE_LOW
                 )
             )
         }
-
     }
 
     private fun promoteToForeground(): Boolean {
         val notification: Notification =
             NotificationCompat.Builder(this, "edith_mic")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("EDITH voice assistant")
-                .setContentText("Voice listening is active. Use Stop Voice to stop.")
+                .setContentTitle("EDITH offline voice assistant")
+                .setContentText("On-device English speech recognition is active.")
                 .setOngoing(true)
                 .build()
 
@@ -76,7 +76,7 @@ class WakeWordService : Service() {
         } catch (e: SecurityException) {
             android.util.Log.e(
                 "EDITH_VOICE",
-                "Android rejected microphone foreground-service startup. Open E.D.I.T.H. and start voice while the app is visible and microphone permission is granted.",
+                "Android rejected microphone foreground-service startup. Open EDITH and start voice while the app is visible and microphone permission is granted.",
                 e
             )
             false
@@ -97,7 +97,7 @@ class WakeWordService : Service() {
                 if (!listening) {
                     listening = true
                     paused = false
-                    schedule(300)
+                    startRecognition()
                 }
             }
         }
@@ -106,114 +106,66 @@ class WakeWordService : Service() {
 
     private fun pauseRecognition() {
         paused = true
-        recognitionSession++
-        handler.removeCallbacks(restart)
-        recognizer?.cancel()
-        recognizer?.destroy()
-        recognizer = null
+        handler.removeCallbacks(clearAwaiting)
+        offlineAsr?.stopListening()
     }
 
     private fun resumeRecognition() {
         if (!listening || !paused) return
         paused = false
-        schedule(500)
-    }
-
-    private fun schedule(delay: Long) {
-        if (!listening || paused) return
-        handler.removeCallbacks(restart)
-        handler.postDelayed(restart, delay)
+        startRecognition()
     }
 
     private fun startRecognition() {
         if (!listening || paused) return
 
-        recognizer?.cancel()
-        recognizer?.destroy()
-        recognizer = null
-        val session = ++recognitionSession
-
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            openAssistant("", false, "Speech recognition is unavailable on this device.")
-            stopSelf()
-            return
-        }
-
-        recognizer?.destroy()
-
-        recognizer = if (
-            Build.VERSION.SDK_INT >= 31 &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
-        ) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(this)
-        }
-
-        val current = recognizer ?: run {
-            schedule(1500)
-            return
-        }
-
-        current.setRecognitionListener(object : RecognitionListener {
-
-            override fun onResults(results: android.os.Bundle?) {
-                if (!isActiveSession(session)) return
-
-                val candidates = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    .orEmpty()
-
-                for (transcript in candidates) {
-                    if (transcript.isNotBlank() && process(transcript)) break
-                }
-                schedule(700)
-            }
-
-            override fun onError(error: Int) {
-                android.util.Log.w("EDITH_VOICE", "Speech recognition error: $error")
-                if (!isActiveSession(session)) return
-
-                schedule(
-                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1500
-                    else 1000
-                )
-            }
-
-            override fun onReadyForSpeech(params: android.os.Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: android.os.Bundle?) {}
-            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
-        })
-
-        val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+        if (!offlineReady) {
+            if (initializing) return
+            initializing = true
+            openAssistant(
+                "",
+                false,
+                "Preparing offline speech recognition. The first setup needs internet to download the English model."
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            offlineAsr?.initialize { success, detail ->
+                handler.post {
+                    initializing = false
+                    if (!listening || paused) return@post
+                    if (success) {
+                        offlineReady = true
+                        openAssistant("", false, "Offline speech recognition is ready.")
+                        startRecognition()
+                    } else {
+                        openAssistant(
+                            "",
+                            false,
+                            "Offline speech setup failed: $detail. Check your internet connection and try again."
+                        )
+                        stopSelf()
+                    }
+                }
+            }
+            return
         }
 
-        try {
-            current.startListening(request)
-        } catch (e: Exception) {
-            android.util.Log.w("EDITH_VOICE", "Could not start speech recognition.", e)
-            schedule(1500)
-        }
-    }
-
-    private fun isActiveSession(session: Int): Boolean {
-        return session == recognitionSession && listening && !paused
+        offlineAsr?.startListening(
+            onTranscript = { transcript ->
+                handler.post {
+                    if (isRunning && listening && !paused) process(transcript)
+                }
+            },
+            onStatus = { message ->
+                handler.post {
+                    if (isRunning && listening && !paused) {
+                        openAssistant("", false, message)
+                    }
+                }
+            }
+        )
     }
 
     private fun process(transcript: String): Boolean {
-        android.util.Log.d("EDITH_VOICE", "Recognized speech: $transcript")
+        android.util.Log.d("EDITH_VOICE", "Offline speech recognized: $transcript")
 
         if (awaitingCommand) {
             awaitingCommand = false
@@ -227,9 +179,7 @@ class WakeWordService : Service() {
         val pattern = Regex(
             """(?i)(?:\bhey[\s,]+)?(?:\bedith\b|\beddie\b|\be[\s._-]*d[\s._-]*i[\s._-]*t[\s._-]*h\b)|\bhey[\s,]+edit\b"""
         )
-
         val match = pattern.find(transcript) ?: return false
-
         val command = transcript.substring(match.range.last + 1)
             .trim()
             .trimStart(',', '.', '!', '?', ':', ';')
@@ -256,11 +206,10 @@ class WakeWordService : Service() {
             if (command.isNotBlank()) putExtra("cmd", command)
             if (!message.isNullOrBlank()) putExtra("voice_status", message)
         }
-
         try {
             startActivity(intent)
         } catch (_: Exception) {
-            // Keep service alive for another recognition cycle.
+            // Keep the voice service alive for the next recognition result.
         }
     }
 
@@ -268,13 +217,11 @@ class WakeWordService : Service() {
         listening = false
         paused = false
         awaitingCommand = false
+        initializing = false
         isRunning = false
-
         handler.removeCallbacksAndMessages(null)
-        recognizer?.cancel()
-        recognizer?.destroy()
-        recognizer = null
-
+        offlineAsr?.close()
+        offlineAsr = null
         super.onDestroy()
     }
 
