@@ -164,7 +164,8 @@ class EdithOfflineAsr(context: Context) {
                 }
 
                 audioRecord = recorder
-                stream = activeRecognizer.createStream()
+                val activeStream = activeRecognizer.createStream()
+                stream = activeStream
                 val pcm = ShortArray(1600)
                 recorder.startRecording()
                 onStatus("Listening offline. Say EDITH, then your command.")
@@ -173,14 +174,14 @@ class EdithOfflineAsr(context: Context) {
                     val count = recorder.read(pcm, 0, pcm.size)
                     if (count <= 0) continue
                     val samples = FloatArray(count) { index -> pcm[index] / 32768.0f }
-                    stream.acceptWaveform(samples, SAMPLE_RATE)
-                    while (activeRecognizer.isReady(stream)) {
-                        activeRecognizer.decode(stream)
+                    activeStream.acceptWaveform(samples, SAMPLE_RATE)
+                    while (activeRecognizer.isReady(activeStream)) {
+                        activeRecognizer.decode(activeStream)
                     }
-                    if (activeRecognizer.isEndpoint(stream)) {
-                        val transcript = activeRecognizer.getResult(stream).text.trim()
+                    if (activeRecognizer.isEndpoint(activeStream)) {
+                        val transcript = activeRecognizer.getResult(activeStream).text.trim()
                         if (transcript.isNotBlank()) onTranscript(transcript)
-                        activeRecognizer.reset(stream)
+                        activeRecognizer.reset(activeStream)
                     }
                 }
             } catch (error: Throwable) {
