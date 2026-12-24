@@ -156,7 +156,9 @@ class WakeWordService : Service() {
             },
             onStatus = { message ->
                 handler.post {
-                    if (isRunning && listening && !paused) {
+                    if (isRunning && listening && !paused &&
+                        message.startsWith("Offline microphone error")
+                    ) {
                         openAssistant("", false, message)
                     }
                 }
