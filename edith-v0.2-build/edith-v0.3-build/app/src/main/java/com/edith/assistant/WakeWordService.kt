@@ -122,10 +122,12 @@ class WakeWordService : Service() {
         if (!offlineReady) {
             if (initializing) return
             initializing = true
+            // Keep setup status silent: speaking it pauses the microphone service,
+            // which can interrupt initialization and cause the download to restart.
             openAssistant(
                 "",
                 false,
-                "Preparing offline speech recognition. The first setup needs internet to download the English model."
+                silentMessage = "Preparing offline speech recognition. The first setup needs internet to download the English model."
             )
             offlineAsr?.initialize { success, detail ->
                 handler.post {
@@ -200,13 +202,15 @@ class WakeWordService : Service() {
     private fun openAssistant(
         command: String,
         wakeOnly: Boolean,
-        message: String? = null
+        message: String? = null,
+        silentMessage: String? = null
     ) {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (wakeOnly) putExtra("wake", true)
             if (command.isNotBlank()) putExtra("cmd", command)
             if (!message.isNullOrBlank()) putExtra("voice_status", message)
+            if (!silentMessage.isNullOrBlank()) putExtra("voice_status_silent", silentMessage)
         }
         try {
             startActivity(intent)
