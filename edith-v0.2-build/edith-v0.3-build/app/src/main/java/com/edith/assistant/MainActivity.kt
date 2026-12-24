@@ -712,9 +712,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun requestVoiceAndStart() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 2)
-        else startServiceNow()
+            return
+        }
+
+        // TAP TO SPEAK is an activation button, not a request to recreate an
+        // already-running microphone service or initialize the ASR again.
+        if (WakeWordService.isRunning) {
+            voiceActive = true
+            status.text = "●  VOICE LISTENING ACTIVE"
+            return
+        }
+
+        startServiceNow()
     }
 
     private fun startServiceNow() {
