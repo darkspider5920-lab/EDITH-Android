@@ -830,6 +830,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun handleIncomingIntent(source: Intent?) {
+        source?.getStringExtra("voice_status_silent")?.takeIf { it.isNotBlank() }?.let {
+            status.text = "●  " + it.uppercase()
+            addMessage("EDITH", it)
+        }
         source?.getStringExtra("voice_status")?.takeIf { it.isNotBlank() }?.let { say(it) }
         if (source?.getBooleanExtra("wake", false) == true) {
             status.text = "●  LISTENING FOR YOUR COMMAND"
